@@ -15,6 +15,9 @@ package org.eclipse.daanse.tooling.emf.codegen;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -27,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -41,10 +46,12 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
 import org.eclipse.emf.codegen.ecore.generator.Generator;
 import org.eclipse.emf.codegen.ecore.genmodel.GenClassifier;
+import org.eclipse.emf.codegen.ecore.genmodel.GenJDKLevel;
 import org.eclipse.emf.codegen.ecore.genmodel.GenModel;
 import org.eclipse.emf.codegen.ecore.genmodel.GenModelFactory;
 import org.eclipse.emf.codegen.ecore.genmodel.GenModelPackage;
 import org.eclipse.emf.codegen.ecore.genmodel.GenPackage;
+import org.eclipse.emf.codegen.ecore.genmodel.GenResourceKind;
 import org.eclipse.emf.codegen.ecore.genmodel.generator.GenBaseGeneratorAdapter;
 import org.eclipse.emf.codegen.ecore.genmodel.impl.GenModelFactoryImpl;
 import org.eclipse.emf.codegen.ecore.genmodel.impl.GenModelPackageImpl;
@@ -54,10 +61,12 @@ import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.emf.ecore.resource.ResourceSet;
+import org.eclipse.emf.ecore.resource.URIConverter;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 import org.eclipse.emf.ecore.util.Diagnostician;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -138,8 +147,8 @@ public class EmfGenerateMojo extends AbstractMojo {
      * resolution can find the freshly loaded EPackages instead of stale ones.
      * Static so it survives the per-lookup mojo instantiation strategy.
      */
-    private static final java.util.Set<String> pluginRegisteredNsURIs =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private static final Set<String> pluginRegisteredNsURIs =
+            Collections.synchronizedSet(new HashSet<>());
 
     /**
      * Registry mapping EPackage nsURI to GenPackage for dependency resolution.
@@ -499,7 +508,7 @@ public class EmfGenerateMojo extends AbstractMojo {
         URI platformResourceURI = URI.createURI("platform:/resource/" + projectName + "/");
         URI fileURI = URI.createFileURI(baseDir.getAbsolutePath() + "/");
         resourceSet.getURIConverter().getURIMap().put(platformResourceURI, fileURI);
-        org.eclipse.emf.ecore.resource.URIConverter.URI_MAP.put(platformResourceURI, fileURI);
+        URIConverter.URI_MAP.put(platformResourceURI, fileURI);
         getLog().info("URI mapping: " + platformResourceURI + " -> " + fileURI);
     }
 
@@ -529,7 +538,7 @@ public class EmfGenerateMojo extends AbstractMojo {
                         URI platformURI = URI.createURI("platform:/resource/" + artifactId + "/");
                         URI jarURI = URI.createURI("jar:file:" + file.getAbsolutePath() + "!/");
                         resourceSet.getURIConverter().getURIMap().put(platformURI, jarURI);
-                        org.eclipse.emf.ecore.resource.URIConverter.URI_MAP.put(platformURI, jarURI);
+                        URIConverter.URI_MAP.put(platformURI, jarURI);
                         getLog().info("Dependency URI mapping: " + platformURI + " -> " + jarURI);
                     }
                 } catch (IOException e) {
@@ -752,7 +761,7 @@ public class EmfGenerateMojo extends AbstractMojo {
         String modelDirectory = "/" + projectName + (outputDirectory.startsWith("/") ? "" : "/") + outputDirectory;
         genModel.setModelDirectory(modelDirectory);
         genModel.setModelName(capitalize(ePackage.getName()));
-        genModel.setComplianceLevel(org.eclipse.emf.codegen.ecore.genmodel.GenJDKLevel.JDK170_LITERAL);
+        genModel.setComplianceLevel(GenJDKLevel.JDK170_LITERAL);
 
         // OSGi compatibility
         boolean effectiveOsgiCompatible = osgiCompatible;
@@ -877,9 +886,9 @@ public class EmfGenerateMojo extends AbstractMojo {
             genModel.getUsedGenPackages().addAll(externals);
             // Save the external genmodel to disk so hrefs resolve during codegen.
             try {
-                externalResource.save(java.util.Collections.emptyMap());
+                externalResource.save(Collections.emptyMap());
                 getLog().info("Saved external GenModel to target/classes: " + extFile.getAbsolutePath());
-            } catch (java.io.IOException ioe) {
+            } catch (IOException ioe) {
                 getLog().warn("Could not save external GenModel: " + ioe.getMessage());
             }
         }
@@ -923,7 +932,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             // resource type (XMI, XML, BASIC, NONE)
             String effectiveResource = getEffectiveValue(resource, () -> getGenModelAnnotation(ePackage, "resource"));
             if (effectiveResource != null && !effectiveResource.isEmpty()) {
-                org.eclipse.emf.codegen.ecore.genmodel.GenResourceKind resourceKind = org.eclipse.emf.codegen.ecore.genmodel.GenResourceKind
+                GenResourceKind resourceKind = GenResourceKind
                         .get(effectiveResource);
                 if (resourceKind != null) {
                     mainGenPackage.setResource(resourceKind);
@@ -946,7 +955,7 @@ public class EmfGenerateMojo extends AbstractMojo {
     }
 
     private void applyStringOption(GenModel genModel, EPackage ePackage, String key, String mavenValue,
-            java.util.function.Consumer<String> setter) {
+            Consumer<String> setter) {
         String effective = mavenValue;
         if (effective == null || effective.isEmpty()) {
             effective = getGenModelAnnotation(ePackage, key);
@@ -958,11 +967,11 @@ public class EmfGenerateMojo extends AbstractMojo {
     }
 
     @SafeVarargs
-    private final String getEffectiveValue(String primary, java.util.function.Supplier<String>... fallbacks) {
+    private final String getEffectiveValue(String primary, Supplier<String>... fallbacks) {
         if (primary != null && !primary.isEmpty()) {
             return primary;
         }
-        for (java.util.function.Supplier<String> fallback : fallbacks) {
+        for (Supplier<String> fallback : fallbacks) {
             String value = fallback.get();
             if (value != null && !value.isEmpty()) {
                 return value;
@@ -1384,7 +1393,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             URI ecoreUri = URI.createFileURI(ecoreFile.getAbsolutePath());
             Resource ecoreResource = resourceSet.getResource(ecoreUri, true);
             if (ecoreResource != null && !ecoreResource.getContents().isEmpty()) {
-                for (org.eclipse.emf.ecore.EObject obj : ecoreResource.getContents()) {
+                for (EObject obj : ecoreResource.getContents()) {
                     if (obj instanceof EPackage ePackage) {
                         registerEPackage(resourceSet, ePackage, " from file");
                     }
@@ -1419,8 +1428,8 @@ public class EmfGenerateMojo extends AbstractMojo {
             String ecoreFileName = ecoreFile.getName();
             File targetEcoreFile = new File(targetModelDir, ecoreFileName);
             if (!targetEcoreFile.exists()) {
-                java.nio.file.Files.copy(ecoreFile.toPath(), targetEcoreFile.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(ecoreFile.toPath(), targetEcoreFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING);
             }
 
             // Update the EPackage's resource URI to point to target/classes/model
@@ -1505,8 +1514,8 @@ public class EmfGenerateMojo extends AbstractMojo {
      */
     private void copyFile(File source, File target, String targetPath) throws MojoExecutionException {
         try {
-            java.nio.file.Files.copy(source.toPath(), target.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(source.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
             getLog().info("Copied " + source.getName() + " to " + targetPath);
         } catch (IOException e) {
             throw new MojoExecutionException("Failed to copy " + source + " to " + target, e);
@@ -1523,7 +1532,7 @@ public class EmfGenerateMojo extends AbstractMojo {
 
         try {
             // Fix @EPackage annotations in Package.java files
-            java.nio.file.Files.walk(outputDir.toPath())
+            Files.walk(outputDir.toPath())
                     .filter(p -> p.toString().endsWith("Package.java"))
                     .forEach(this::fixEPackageAnnotationInFile);
 
@@ -1539,9 +1548,9 @@ public class EmfGenerateMojo extends AbstractMojo {
      * Fixes @EPackage annotations in a single file: removes source location
      * attributes and corrects genModel/ecore paths.
      */
-    private void fixEPackageAnnotationInFile(java.nio.file.Path file) {
+    private void fixEPackageAnnotationInFile(Path file) {
         try {
-            String content = java.nio.file.Files.readString(file);
+            String content = Files.readString(file);
             String modified = content;
 
             // Remove genModelSourceLocations = {...}
@@ -1565,7 +1574,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             }
 
             if (!content.equals(modified)) {
-                java.nio.file.Files.writeString(file, modified);
+                Files.writeString(file, modified);
                 getLog().info("Fixed @EPackage annotation in: " + file.getFileName());
             }
         } catch (IOException e) {
@@ -1585,7 +1594,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             // The default JDK14 would trigger legacy "<NAME>_LITERAL" emission for
             // any cross-package EEnum default values when this synthesized
             // GenPackage is consumed by another module's generator.
-            genModel.setComplianceLevel(org.eclipse.emf.codegen.ecore.genmodel.GenJDKLevel.JDK170_LITERAL);
+            genModel.setComplianceLevel(GenJDKLevel.JDK170_LITERAL);
 
             // Create a synthetic resource for the GenModel
             URI genModelUri = URI.createURI("synthetic:/" + ePackage.getName() + ".genmodel");
@@ -1610,7 +1619,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             URI genmodelUri = URI.createFileURI(genmodelFile.getAbsolutePath());
             Resource genmodelResource = resourceSet.getResource(genmodelUri, true);
             if (genmodelResource != null && !genmodelResource.getContents().isEmpty()) {
-                for (org.eclipse.emf.ecore.EObject obj : genmodelResource.getContents()) {
+                for (EObject obj : genmodelResource.getContents()) {
                     if (obj instanceof GenModel genModel) {
                         EcoreUtil.resolveAll(genModel);
                         for (GenPackage genPackage : genModel.getGenPackages()) {
@@ -1647,7 +1656,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             URI ecoreUri = URI.createURI("jar:file:" + jarFile.getAbsolutePath() + "!/" + ecorePath);
             Resource ecoreResource = resourceSet.getResource(ecoreUri, true);
             if (ecoreResource != null && !ecoreResource.getContents().isEmpty()) {
-                for (org.eclipse.emf.ecore.EObject obj : ecoreResource.getContents()) {
+                for (EObject obj : ecoreResource.getContents()) {
                     if (obj instanceof EPackage ePackage) {
                         registerEPackage(resourceSet, ePackage, " from JAR");
                     }
@@ -1663,7 +1672,7 @@ public class EmfGenerateMojo extends AbstractMojo {
             URI genmodelUri = URI.createURI("jar:file:" + jarFile.getAbsolutePath() + "!/" + genmodelPath);
             Resource genmodelResource = resourceSet.getResource(genmodelUri, true);
             if (genmodelResource != null && !genmodelResource.getContents().isEmpty()) {
-                for (org.eclipse.emf.ecore.EObject obj : genmodelResource.getContents()) {
+                for (EObject obj : genmodelResource.getContents()) {
                     if (obj instanceof GenModel genModel) {
                         EcoreUtil.resolveAll(genModel);
                         for (GenPackage genPackage : genModel.getGenPackages()) {
