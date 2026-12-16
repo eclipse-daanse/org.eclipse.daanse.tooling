@@ -12,6 +12,7 @@ package org.eclipse.daanse.tooling.docgen.example.simple;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.eclipse.daanse.tooling.docgen.api.annotation.DocExample;
 import org.eclipse.daanse.tooling.docgen.api.annotation.DocOutput;
@@ -48,7 +49,7 @@ public class CreateModelExample {
              description = "Convert the list into a `Map` keyed by the first letter.")
     @DocOutput("{A=Alice, B=Bob, C=Charlie}")
     public void transformToMap() {
-        Map<String, String> byInitial = new java.util.TreeMap<>();
+        Map<String, String> byInitial = new TreeMap<>();
         for (String name : names) {
             byInitial.put(name.substring(0, 1), name);
         }
